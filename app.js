@@ -1,52 +1,31 @@
 /**
- * PokéCSS - Application JavaScript
- * ================================
- * NE MODIFIE PAS CE FICHIER !
- * Ton travail = éditer uniquement style.css
- *
- * Ce fichier gère :
- * - La recherche de Pokémon via l'API
- * - L'affichage des cartes Pokémon
- * - Les messages d'erreur
+ * PokéFlex - Application JavaScript (TCGdex Edition)
  */
 
 (function () {
   "use strict";
 
-  // =====================================================
-  // CONFIGURATION
-  // =====================================================
-  // Pokémon affiché par défaut au chargement de la page.
-  // Change ce nom si tu veux un autre Pokémon de départ.
-  // Mets null ou '' pour ne pas charger de Pokémon par défaut.
-  const DEFAULT_POKEMON = "Gruikui";
-  // =====================================================
+  const DEFAULT_POKEMON = "Pikachu";
+  const API_BASE_URL = "https://api.tcgdex.net/v2/fr";
+  const CARDS_ENDPOINT = API_BASE_URL + "/cards";
 
-  // URL de base de l'API Pokémon
-  const API_BASE_URL = "https://pokebuildapi.fr/api/v1/pokemon/";
+  const QUERY_CACHE_PREFIX = "pokeflex_tcgdex_query_";
+  const CARD_CACHE_PREFIX = "pokeflex_tcgdex_card_";
+  const MAX_DETAIL_CANDIDATES = 24;
 
-  // Clé de préfixe pour le cache localStorage
-  const CACHE_PREFIX = "pokeflex_";
-
-  // Éléments du DOM (récupérés au chargement)
   let searchForm;
   let pokemonInput;
   let errorMessage;
   let cardsContainer;
   let cardTemplate;
 
-  /**
-   * Initialisation au chargement du DOM
-   */
   document.addEventListener("DOMContentLoaded", function () {
-    // Récupération des éléments du DOM
     searchForm = document.getElementById("search-form");
     pokemonInput = document.getElementById("pokemon-input");
     errorMessage = document.getElementById("error-message");
     cardsContainer = document.getElementById("cards-container");
     cardTemplate = document.getElementById("pokemon-card-template");
 
-    // Vérification que tous les éléments existent
     if (
       !searchForm ||
       !pokemonInput ||
@@ -54,224 +33,290 @@
       !cardsContainer ||
       !cardTemplate
     ) {
-      console.error(
-        "PokéCSS: Éléments HTML manquants. Vérifie que tu n'as pas modifié les IDs.",
-      );
+      console.error("PokéFlex: Éléments HTML manquants.");
       return;
     }
 
-    // Écoute de la soumission du formulaire
     searchForm.addEventListener("submit", handleSearch);
 
-    // Charge le Pokémon par défaut si configuré
     if (DEFAULT_POKEMON && DEFAULT_POKEMON.trim()) {
       loadDefaultPokemon(DEFAULT_POKEMON.trim());
     }
   });
 
-  /**
-   * Charge le Pokémon par défaut au démarrage
-   * @param {string} name - Le nom du Pokémon à charger
-   */
   async function loadDefaultPokemon(name) {
     try {
-      const pokemon = await fetchPokemon(name);
-      createPokemonCard(pokemon);
+      const card = await fetchMainPokemonCard(name);
+      createPokemonCard(card);
     } catch (error) {
-      // En cas d'erreur au chargement initial, on affiche l'erreur
-      // mais ça ne bloque pas l'utilisation de l'app
       console.warn(
-        "PokéCSS: Impossible de charger le Pokémon par défaut:",
-        error.message,
+        "PokéFlex: Impossible de charger la carte par défaut:",
+        error,
       );
     }
   }
 
-  /**
-   * Gère la soumission du formulaire de recherche
-   * @param {Event} event - L'événement submit
-   */
   async function handleSearch(event) {
-    // Empêche le rechargement de la page
     event.preventDefault();
 
-    // Récupère et nettoie la valeur de l'input
     const searchValue = pokemonInput.value.trim();
-
-    // Si le champ est vide, on ne fait rien
     if (!searchValue) {
       return;
     }
 
-    // Cache le message d'erreur précédent
     hideError();
 
     try {
-      // Recherche le Pokémon via l'API
-      const pokemon = await fetchPokemon(searchValue);
-
-      // Crée et affiche la carte
-      createPokemonCard(pokemon);
-
-      // Vide le champ de recherche
+      const card = await fetchMainPokemonCard(searchValue);
+      createPokemonCard(card);
       pokemonInput.value = "";
     } catch (error) {
-      // Affiche le message d'erreur
       showError(error.message);
     }
   }
 
-  /**
-   * Génère la clé de cache pour un nom de Pokémon
-   * @param {string} name - Le nom du Pokémon
-   * @returns {string} La clé de cache
-   */
-  function getCacheKey(name) {
-    // Normalise le nom en minuscules pour éviter les doublons
-    return CACHE_PREFIX + name.toLowerCase();
-  }
-
-  /**
-   * Récupère un Pokémon depuis le cache localStorage
-   * @param {string} name - Le nom du Pokémon
-   * @returns {Object|null} Les données du Pokémon ou null si non trouvé
-   */
-  function getFromCache(name) {
-    try {
-      const key = getCacheKey(name);
-      const cached = localStorage.getItem(key);
-      if (cached) {
-        return JSON.parse(cached);
-      }
-    } catch (error) {
-      // En cas d'erreur (localStorage indisponible, JSON invalide, etc.)
-      console.warn("PokéCSS: Erreur lecture cache:", error.message);
+  async function fetchMainPokemonCard(searchTerm) {
+    const queryCacheKey = getQueryCacheKey(searchTerm);
+    const cachedCard = getFromCache(queryCacheKey);
+    if (cachedCard) {
+      return cachedCard;
     }
-    return null;
-  }
 
-  /**
-   * Sauvegarde un Pokémon dans le cache localStorage
-   * @param {string} name - Le nom du Pokémon
-   * @param {Object} data - Les données du Pokémon
-   */
-  function saveToCache(name, data) {
-    try {
-      const key = getCacheKey(name);
-      localStorage.setItem(key, JSON.stringify(data));
-    } catch (error) {
-      // En cas d'erreur (localStorage plein, indisponible, etc.)
-      console.warn("PokéCSS: Erreur écriture cache:", error.message);
+    const list = await fetchCardList(searchTerm);
+    const prioritized = prioritizeBriefResults(list, searchTerm);
+    const candidateIds = prioritized
+      .slice(0, MAX_DETAIL_CANDIDATES)
+      .map(function (card) {
+        return card.id;
+      })
+      .filter(Boolean);
+
+    const details = await Promise.all(
+      candidateIds.map(function (id) {
+        return fetchCardDetails(id).catch(function () {
+          return null;
+        });
+      }),
+    );
+
+    const validDetails = details.filter(Boolean);
+    const mainCard = pickMainPokemonCard(validDetails, searchTerm);
+
+    if (!mainCard) {
+      throw new Error(
+        "Aucune carte Pokémon principale trouvée pour cette recherche.",
+      );
     }
+
+    saveToCache(queryCacheKey, mainCard);
+    return mainCard;
   }
 
-  /**
-   * Récupère les données d'un Pokémon (depuis le cache ou l'API)
-   * @param {string} name - Le nom du Pokémon à rechercher
-   * @returns {Promise<Object>} Les données du Pokémon
-   */
-  async function fetchPokemon(name) {
-    // Vérifie d'abord le cache localStorage
-    const cached = getFromCache(name);
+  async function fetchCardList(name) {
+    const url = CARDS_ENDPOINT + "?name=" + encodeURIComponent(name);
+    const data = await fetchJson(
+      url,
+      "Erreur API TCGdex pendant la recherche.",
+    );
+
+    if (!Array.isArray(data) || data.length === 0) {
+      throw new Error("Aucune carte trouvée. Vérifie l'orthographe.");
+    }
+
+    return data;
+  }
+
+  async function fetchCardDetails(cardId) {
+    const cacheKey = getCardCacheKey(cardId);
+    const cached = getFromCache(cacheKey);
     if (cached) {
       return cached;
     }
 
-    // Sinon, récupère depuis l'API
-    // Encode le nom pour l'URL (gère les accents, espaces, etc.)
-    const encodedName = encodeURIComponent(name);
-    const url = API_BASE_URL + encodedName;
+    const url = CARDS_ENDPOINT + "/" + encodeURIComponent(cardId);
+    const data = await fetchJson(
+      url,
+      "Impossible de récupérer le détail de la carte.",
+    );
 
+    saveToCache(cacheKey, data);
+    return data;
+  }
+
+  async function fetchJson(url, genericErrorMessage) {
     try {
       const response = await fetch(url);
 
-      // Si le Pokémon n'est pas trouvé (404)
       if (response.status === 404) {
-        throw new Error("Pokémon introuvable. Vérifie l'orthographe.");
+        throw new Error("Carte introuvable.");
       }
 
-      // Si autre erreur HTTP
       if (!response.ok) {
-        throw new Error(
-          "Erreur de connexion ou Pokémon introuvable. Réessaie plus tard.",
-        );
+        throw new Error(genericErrorMessage);
       }
 
-      // Parse la réponse JSON
-      const data = await response.json();
-
-      // Sauvegarde dans le cache pour les prochaines recherches
-      saveToCache(name, data);
-
-      return data;
+      return await response.json();
     } catch (error) {
-      // Si c'est une erreur réseau (pas de connexion, etc.)
       if (error.name === "TypeError") {
         throw new Error("Erreur de connexion. Vérifie ta connexion internet.");
       }
-      // Sinon, on propage l'erreur
       throw error;
     }
   }
 
-  /**
-   * Crée une carte Pokémon et l'ajoute au conteneur
-   * @param {Object} pokemon - Les données du Pokémon
-   */
-  function createPokemonCard(pokemon) {
-    // Clone le template
+  function pickMainPokemonCard(cards, query) {
+    const pokemonCards = cards.filter(isPokemonCard);
+    if (!pokemonCards.length) {
+      return null;
+    }
+
+    return pokemonCards.slice().sort(function (a, b) {
+      return scoreDetailedCard(b, query) - scoreDetailedCard(a, query);
+    })[0];
+  }
+
+  function prioritizeBriefResults(cards, query) {
+    return cards.slice().sort(function (a, b) {
+      return scoreByName(b && b.name, query) - scoreByName(a && a.name, query);
+    });
+  }
+
+  function scoreDetailedCard(card, query) {
+    let score = scoreByName(card.name, query);
+    const stage = normalizeText(card.stage);
+
+    if (isPokemonCard(card)) {
+      score += 1000;
+    }
+    if (stage === "basic") {
+      score += 80;
+    } else if (stage === "stage1") {
+      score += 40;
+    } else if (stage === "stage2") {
+      score += 20;
+    }
+    if (Array.isArray(card.dexId) && card.dexId.length > 0) {
+      score += 20;
+    }
+    if (card.hp != null) {
+      score += 10;
+    }
+    if (card.image) {
+      score += 5;
+    }
+
+    return score;
+  }
+
+  function scoreByName(candidateName, query) {
+    const name = normalizeText(candidateName);
+    const searched = normalizeText(query);
+
+    if (!name || !searched) {
+      return 0;
+    }
+
+    let score = 0;
+    const queryWords = searched.split(" ").filter(Boolean);
+    const nameWords = name.split(" ").filter(Boolean);
+
+    if (name === searched) {
+      score += 1200;
+    } else if (name.indexOf(searched + " ") === 0) {
+      score += 500;
+    } else if (name.indexOf(searched) >= 0) {
+      score += 250;
+    }
+
+    if (
+      queryWords.length > 0 &&
+      queryWords.every(function (word) {
+        return name.indexOf(word) >= 0;
+      })
+    ) {
+      score += 120;
+    }
+
+    const extraWords = Math.max(0, nameWords.length - queryWords.length);
+    score -= extraWords * 25;
+
+    return score;
+  }
+
+  function isPokemonCard(card) {
+    const category = normalizeText(card && card.category);
+    return category.indexOf("pokemon") >= 0;
+  }
+
+  function normalizeText(value) {
+    return String(value || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  }
+
+  function getQueryCacheKey(name) {
+    return QUERY_CACHE_PREFIX + normalizeText(name).replace(/\s+/g, "_");
+  }
+
+  function getCardCacheKey(cardId) {
+    return CARD_CACHE_PREFIX + String(cardId || "").toLowerCase();
+  }
+
+  function getFromCache(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) {
+        return null;
+      }
+      return JSON.parse(raw);
+    } catch (error) {
+      console.warn("PokéFlex: Erreur lecture cache:", error.message);
+      return null;
+    }
+  }
+
+  function saveToCache(key, data) {
+    try {
+      localStorage.setItem(key, JSON.stringify(data));
+    } catch (error) {
+      console.warn("PokéFlex: Erreur écriture cache:", error.message);
+    }
+  }
+
+  function createPokemonCard(cardData) {
     const cardClone = cardTemplate.content.cloneNode(true);
     const card = cardClone.querySelector(".card");
 
-    // === Remplissage des données ===
-
-    // Image
     const imageEl = card.querySelector('[data-field="image"]');
     if (imageEl) {
-      const imageUrl = pokemon.image || "";
-      const pokemonName = pokemon.name || "Pokémon";
-      imageEl.src = imageUrl;
-      imageEl.alt = "Image de " + pokemonName;
+      imageEl.src = cardData.image + "/high.webp" || "";
+      imageEl.alt = "Image de " + (cardData.name || "Pokémon");
     }
 
-    // Nom
     const nameEl = card.querySelector('[data-field="name"]');
     if (nameEl) {
-      nameEl.textContent = pokemon.name || "Inconnu";
+      nameEl.textContent = cardData.name || "Inconnu";
     }
 
-    // ID
     const idEl = card.querySelector('[data-field="id"]');
     if (idEl) {
-      idEl.textContent = pokemon.id != null ? pokemon.id : "—";
+      idEl.textContent = extractPokemonNumber(cardData);
     }
 
-    // Génération (peut être apiGeneration ou generation selon l'API)
     const generationEl = card.querySelector('[data-field="generation"]');
     if (generationEl) {
-      let gen = pokemon.apiGeneration || pokemon.generation || "—";
-      // Si c'est un nombre, on l'affiche directement
-      if (typeof gen === "number") {
-        generationEl.textContent = gen;
-      } else if (typeof gen === "string") {
-        // Parfois l'API retourne "1ère génération" etc.
-        generationEl.textContent = gen;
-      } else {
-        generationEl.textContent = "—";
-      }
+      generationEl.textContent =
+        cardData.stage || (cardData.set && cardData.set.name) || "—";
     }
 
-    // Types
     const typesContainer = card.querySelector('[data-field="types-container"]');
     if (typesContainer) {
-      // Récupère les types depuis apiTypes ou types
-      const types = extractTypes(pokemon);
-
-      // Vide le conteneur des types (enlève les exemples du template)
       typesContainer.innerHTML = "";
 
-      // Crée un badge pour chaque type
-      types.forEach(function (typeName) {
+      extractTypes(cardData).forEach(function (typeName) {
         const badge = document.createElement("span");
         badge.className = "type-badge";
         badge.textContent = typeName;
@@ -279,8 +324,7 @@
       });
     }
 
-    // Statistiques
-    const stats = extractStats(pokemon);
+    const stats = extractStats(cardData);
 
     const hpEl = card.querySelector('[data-stat="hp"]');
     if (hpEl) hpEl.textContent = stats.hp;
@@ -300,102 +344,107 @@
     const speedEl = card.querySelector('[data-stat="speed"]');
     if (speedEl) speedEl.textContent = stats.speed;
 
-    // Ajoute la carte au conteneur
     cardsContainer.appendChild(card);
   }
 
-  /**
-   * Extrait les noms des types depuis les données du Pokémon
-   * @param {Object} pokemon - Les données du Pokémon
-   * @returns {string[]} Un tableau des noms de types
-   */
-  function extractTypes(pokemon) {
-    // Essaie apiTypes d'abord (structure: [{name: "Feu", image: "..."}])
-    if (pokemon.apiTypes && Array.isArray(pokemon.apiTypes)) {
-      return pokemon.apiTypes.map(function (t) {
-        return t.name || "Type";
+  function extractPokemonNumber(card) {
+    if (
+      Array.isArray(card.dexId) &&
+      card.dexId.length > 0 &&
+      card.dexId[0] != null
+    ) {
+      return String(card.dexId[0]);
+    }
+
+    if (card.localId != null) {
+      return String(card.localId);
+    }
+
+    if (card.id != null) {
+      return String(card.id);
+    }
+
+    return "—";
+  }
+
+  function extractTypes(card) {
+    if (Array.isArray(card.types) && card.types.length > 0) {
+      return card.types.map(function (typeName) {
+        return String(typeName || "Type");
       });
     }
 
-    // Sinon essaie types
-    if (pokemon.types && Array.isArray(pokemon.types)) {
-      return pokemon.types.map(function (t) {
-        // Si c'est un objet avec name
-        if (typeof t === "object" && t.name) {
-          return t.name;
-        }
-        // Si c'est directement une string
-        if (typeof t === "string") {
-          return t;
-        }
-        return "Type";
-      });
-    }
-
-    // Aucun type trouvé
     return ["—"];
   }
 
-  /**
-   * Extrait les statistiques depuis les données du Pokémon
-   * @param {Object} pokemon - Les données du Pokémon
-   * @returns {Object} Les statistiques formatées
-   */
-  function extractStats(pokemon) {
-    const defaultStats = {
-      hp: "—",
-      attack: "—",
-      defense: "—",
-      specialAttack: "—",
-      specialDefense: "—",
-      speed: "—",
-    };
+  function extractStats(card) {
+    const attacks = Array.isArray(card.attacks) ? card.attacks : [];
+    const firstAttackDamage = extractAttackDamage(attacks[0]);
+    const secondAttackDamage = extractAttackDamage(attacks[1]);
+    const weakness = extractTypeValue(card.weaknesses);
+    const resistance = extractTypeValue(card.resistances);
 
-    // Si pas de stats, retourne les valeurs par défaut
-    if (!pokemon.stats) {
-      return defaultStats;
-    }
-
-    const s = pokemon.stats;
-
-    // Mapping des différentes structures possibles de l'API
     return {
-      hp: s.HP != null ? s.HP : s.hp != null ? s.hp : "—",
-      attack: s.attack != null ? s.attack : s.Attack != null ? s.Attack : "—",
-      defense:
-        s.defense != null ? s.defense : s.Defense != null ? s.Defense : "—",
-      specialAttack:
-        s.special_attack != null
-          ? s.special_attack
-          : s.specialAttack != null
-            ? s.specialAttack
-            : s["special-attack"] != null
-              ? s["special-attack"]
-              : "—",
-      specialDefense:
-        s.special_defense != null
-          ? s.special_defense
-          : s.specialDefense != null
-            ? s.specialDefense
-            : s["special-defense"] != null
-              ? s["special-defense"]
-              : "—",
-      speed: s.speed != null ? s.speed : s.Speed != null ? s.Speed : "—",
+      hp: formatValue(card.hp),
+      attack: formatValue(firstAttackDamage),
+      defense: formatValue(weakness),
+      specialAttack: formatValue(secondAttackDamage),
+      specialDefense: formatValue(resistance),
+      speed: formatValue(card.retreat),
     };
   }
 
-  /**
-   * Affiche un message d'erreur
-   * @param {string} message - Le message à afficher
-   */
+  function extractAttackDamage(attack) {
+    if (!attack || attack.damage == null) {
+      return null;
+    }
+
+    if (typeof attack.damage === "number") {
+      return attack.damage;
+    }
+
+    if (typeof attack.damage === "string") {
+      const clean = attack.damage.trim();
+      if (!clean) {
+        return null;
+      }
+      const numberMatch = clean.match(/\d+/);
+      return numberMatch ? Number(numberMatch[0]) : clean;
+    }
+
+    return null;
+  }
+
+  function extractTypeValue(entries) {
+    if (!Array.isArray(entries) || entries.length === 0 || !entries[0]) {
+      return null;
+    }
+
+    const first = entries[0];
+    if (first.type && first.value) {
+      return first.type + " " + first.value;
+    }
+
+    if (first.value) {
+      return first.value;
+    }
+
+    if (first.type) {
+      return first.type;
+    }
+
+    return null;
+  }
+
+  function formatValue(value) {
+    return value == null || value === "" ? "—" : String(value);
+  }
+
   function showError(message) {
     errorMessage.textContent = message;
     errorMessage.removeAttribute("hidden");
   }
 
-  /**
-   * Cache le message d'erreur
-   */
   function hideError() {
     errorMessage.textContent = "";
     errorMessage.setAttribute("hidden", "");

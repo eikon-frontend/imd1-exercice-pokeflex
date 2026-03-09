@@ -5,6 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>PokéFlex - Exercice Flexbox</title>
     <link rel="stylesheet" href="style.css" />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/liquid-glass-component-kit@1.0.3/dist/style.css"
+    />
   </head>
   <body>
     <!--
@@ -65,69 +69,86 @@
     Ce template est cloné par JavaScript pour chaque Pokémon.
     NE MODIFIE PAS les classes ou data-attributes !
   -->
+    <!-- glare-mask="url(/effects/circuit-board.svg)"
+  glare-mask-mode="alpha" -->
+    <!-- tilt-mode="all"
+  hover-position="all"
+  perspective="1000"
+  scale="1.03" -->
+
     <template id="pokemon-card-template">
-      <article class="card card-flex">
-        <!-- Image du Pokémon -->
-        <div class="card-image-container card-image-flex">
-          <img
-            src=""
-            alt="Image de Pokémon"
-            class="card-image"
-            data-field="image"
-          />
-        </div>
+      <hover-tilt
+        shadow
+        scale-factor="0.9"
+        glare-mask="url(/effects/circuit-board.svg)"
+        glare-mask-mode="alpha"
+        class="card"
+      >
+        <div class="card-flex">
+          <!-- Image du Pokémon -->
+          <div class="card-image-container card-image-flex">
+            <img
+              src=""
+              alt="Image de Pokémon"
+              class="card-image"
+              data-field="image"
+            />
+          </div>
 
-        <!-- Informations principales -->
-        <div class="card-info card-info-flex">
-          <h2 class="card-name" data-field="name">Nom du Pokémon</h2>
-          <p class="card-id">
-            <span class="card-id-label">N°</span>
-            <span class="card-id-value" data-field="id">000</span>
-          </p>
-          <p class="card-generation">
-            <span class="card-generation-label">Génération:</span>
-            <span class="card-generation-value" data-field="generation">1</span>
-          </p>
-        </div>
+          <!-- Informations principales -->
+          <div class="card-info card-info-flex">
+            <h2 class="card-name" data-field="name">Nom du Pokémon</h2>
+            <p class="card-id">
+              <span class="card-id-label">N°</span>
+              <span class="card-id-value" data-field="id">000</span>
+            </p>
+            <p class="card-generation">
+              <span class="card-generation-label">Génération:</span>
+              <span class="card-generation-value" data-field="generation">
+                1
+              </span>
+            </p>
+          </div>
 
-        <!-- Types (badges) -->
-        <div class="card-types card-types-flex" data-field="types-container">
-          <!--
+          <!-- Types (badges) -->
+          <div class="card-types card-types-flex" data-field="types-container">
+            <!--
           Exemple avec 2 badges de type.
           JavaScript adaptera le nombre selon le Pokémon.
         -->
-          <span class="type-badge" data-type="type1">Type 1</span>
-          <span class="type-badge" data-type="type2">Type 2</span>
-        </div>
+            <span class="type-badge" data-type="type1">Type 1</span>
+            <span class="type-badge" data-type="type2">Type 2</span>
+          </div>
 
-        <!-- Statistiques -->
-        <div class="card-stats card-stats-flex">
-          <div class="stat-row stat-row-flex">
-            <span class="stat-label">PV</span>
-            <span class="stat-value" data-stat="hp">0</span>
-          </div>
-          <div class="stat-row stat-row-flex">
-            <span class="stat-label">Attaque</span>
-            <span class="stat-value" data-stat="attack">0</span>
-          </div>
-          <div class="stat-row stat-row-flex">
-            <span class="stat-label">Défense</span>
-            <span class="stat-value" data-stat="defense">0</span>
-          </div>
-          <div class="stat-row stat-row-flex">
-            <span class="stat-label">Attaque Spé.</span>
-            <span class="stat-value" data-stat="special-attack">0</span>
-          </div>
-          <div class="stat-row stat-row-flex">
-            <span class="stat-label">Défense Spé.</span>
-            <span class="stat-value" data-stat="special-defense">0</span>
-          </div>
-          <div class="stat-row stat-row-flex">
-            <span class="stat-label">Vitesse</span>
-            <span class="stat-value" data-stat="speed">0</span>
+          <!-- Statistiques -->
+          <div class="card-stats card-stats-flex">
+            <div class="stat-row stat-row-flex">
+              <span class="stat-label">PV</span>
+              <span class="stat-value" data-stat="hp">0</span>
+            </div>
+            <div class="stat-row stat-row-flex">
+              <span class="stat-label">Attaque</span>
+              <span class="stat-value" data-stat="attack">0</span>
+            </div>
+            <div class="stat-row stat-row-flex">
+              <span class="stat-label">Défense</span>
+              <span class="stat-value" data-stat="defense">0</span>
+            </div>
+            <div class="stat-row stat-row-flex">
+              <span class="stat-label">Attaque Spé.</span>
+              <span class="stat-value" data-stat="special-attack">0</span>
+            </div>
+            <div class="stat-row stat-row-flex">
+              <span class="stat-label">Défense Spé.</span>
+              <span class="stat-value" data-stat="special-defense">0</span>
+            </div>
+            <div class="stat-row stat-row-flex">
+              <span class="stat-label">Vitesse</span>
+              <span class="stat-value" data-stat="speed">0</span>
+            </div>
           </div>
         </div>
-      </article>
+      </hover-tilt>
     </template>
 
     <script src="app.js"></script>
